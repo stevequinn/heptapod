@@ -61,14 +61,35 @@ export function createPointer(el, chrome) {
     chrome.hideReticle();
   });
 
-  // Subtle gyroscope parallax on devices that expose DeviceOrientationEvent
-  // without requiring an intrusive permission modal
-  if (typeof window !== 'undefined' && 'DeviceOrientationEvent' in window) {
+  // Subtle gyroscope parallax on mobile; iOS Safari requires calling
+  // DeviceOrientationEvent.requestPermission() from a user gesture.
+  let gyroBound = false;
+  let gyroRequested = false;
+  function bindGyro() {
+    if (gyroBound || typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return;
+    gyroBound = true;
     window.addEventListener('deviceorientation', (e) => {
       if (e.gamma == null || e.beta == null) return;
       state.tgx = clamp(e.gamma / 45, -1, 1) * 0.28;
       state.tgy = clamp((e.beta - 45) / 45, -1, 1) * 0.22;
     }, { passive: true });
+  }
+  function requestGyro() {
+    if (gyroBound || gyroRequested || typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return;
+    gyroRequested = true;
+    const DOE = window.DeviceOrientationEvent;
+    if (typeof DOE.requestPermission === 'function') {
+      DOE.requestPermission().then((res) => {
+        if (res === 'granted') bindGyro();
+      }).catch(() => {});
+    } else {
+      bindGyro();
+    }
+  }
+  if (typeof window !== 'undefined'
+    && 'DeviceOrientationEvent' in window
+    && typeof window.DeviceOrientationEvent.requestPermission !== 'function') {
+    bindGyro();
   }
 
   measure();
@@ -76,6 +97,7 @@ export function createPointer(el, chrome) {
   return {
     state,
     move,
+    requestGyro,
     /** begin press on the glass canvas; returns false for non-primary mouse buttons */
     beginPress(e, nowSec) {
       if (e.pointerType === 'mouse' && e.button !== 0) return false;

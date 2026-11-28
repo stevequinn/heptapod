@@ -35,19 +35,22 @@ npm run preview   # serve dist/ on :3000, reachable from the LAN
 
 | input | |
 |---|---|
-| click / tap | ask for a glyph there |
+| click / tap | ask for a glyph there (Abbott answers on the left, Costello on the right) |
+| press & hold | place a palm on the glass — warms frost, parts fluid wisps, draws the creature near |
+| concept bar / chips | hash any word or phrase into a deterministic logogram (`Link` copies URL, `PNG` saves a card) |
 | `Space` | ask again, at the cursor |
 | `U` | unwrap into twelve sections (keyboard only) |
-| `C` | clear the pane |
-| `H` | hide the chrome |
+| `C` | clear the pane into rising curling wisps |
+| `H` | hide the chrome (overlays also auto-fade after 3.5 s of inactivity) |
 | `M` | sound on/off |
 
 The window opens empty: the first inscription arrives after a beat, unless you
 ask for one first. On touch devices the footer is one compact line — hint on
-the left, Clear and Sound on the right — and the scene itself is the Ask
-button. The room tone starts three seconds after the first interaction, loops,
-pauses while the page is hidden or the phone is locked, resumes when it
-returns, and remembers its on/off choice.
+the left, Clear and Sound on the right — with scrollable concept chips tucked
+above it. Audio combines the recorded room tone with a layered procedural Web
+Audio sub-drone and synchronized acoustic foley (ink-burst sub-bass swell,
+seeded glass harmonics, and glass-contact thump), starting after the first
+gesture, pausing while hidden, and remembering its on/off choice.
 
 ## What a logogram is
 
@@ -104,26 +107,30 @@ For screenshots and tests; glyphs are reproducible from their seed.
 | `?unwrap` | start in the twelve-section view |
 | `?proof=18` | contact sheet of bare logograms, no scene, fog or grade |
 | `?seed=N` | override the opening glyph's seed |
-| `?debug` | frame timing, mark progress, ink coverage, blot and filament counts |
+| `?concept=TEXT` | open with a deterministic concept logogram (e.g. `?concept=Time`) |
+| `?debug` | frame timing, fluid FBO type, mark progress, ink coverage, blot/filament counts |
 
 ## Layout
 
 ```
 src/
-  config.js      every tunable, in one place
-  main.js        the clock, the pointer, the opening beat, glyph requests
+  config.js      every tunable (STYLE, SHADER, CONCEPTS, AUDIO, UI)
+  main.js        the clock, pointer/concept orchestration, PNG export, glyph requests
   ink/           glyph.js (a logogram as weighted draw ops), blot.js,
                  stroke.js (the circle and its band), offshoots.js
                  (filaments, clubbed tips, spatter), smoke.js, writer.js
                  (the pane, and the life of each inscription)
   scene/         stage.js (targets and pass order), noise-tex.js (the baked
-                 noise sheet), fog.js, glass.js (composite, bloom, grade),
-                 pods.js (heptapod silhouettes)
+                 noise sheet), fog.js (exponential volumetric mist), fluid.js
+                 (ping-pong GPU curl-advected ink wisps), glass.js (composite,
+                 condensation rivulets, refraction, bloom, grade), pods.js
+                 (towering Costello & Abbott silhouettes)
   unwrap/        warp.js (a polar canvas proxy), panel.js (the twelve-section
                  view), proof.js (bare-glyph contact sheet)
   ca/            Wolfram's automaton — kept as an experiment, not in the
                  render path
-  ui/            chrome.js, input.js, sound.js
+  ui/            chrome.js (auto-hiding overlays), input.js (press-and-hold,
+                 gyro parallax, keys), sound.js (room tone + Web Audio foley)
 tools/
   reference/compare.html   the calibration surface, served at /compare
   probe-ink.html           measurement against the reference ranges
@@ -134,11 +141,13 @@ public/
 ```
 
 Three.js is used for the WebGL pipeline, not the scene graph — the graph exists
-only to place the two heptapod billboards. The scene is four targets and five
-passes: fog at half resolution, the glass composite, a quarter-resolution
-bloom, and the final grade with grain. The scene's noise is a *baked texture*
-(`scene/noise-tex.js`), never a shader fbm: phone GPUs run fragment floats at
-mediump, where a sin-hash quantises into visible diagonal banding.
+only to place the two towering heptapod silhouettes. The scene is six targets
+and six passes: volumetric fog + silhouettes at half resolution, a ping-pong
+GPU fluid wisp simulation (`HalfFloatType` with `UnsignedByteType` fallback),
+the observation glass composite, a quarter-resolution separable bloom, and the
+final cinema grade with grain. All scene noise and curl fields sample the baked
+texture (`scene/noise-tex.js`), never a shader fbm: phone GPUs run fragment
+floats at mediump, where a sin-hash quantises into visible diagonal banding.
 
 ## Deployment
 

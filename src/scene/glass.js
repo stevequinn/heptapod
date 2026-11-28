@@ -35,6 +35,10 @@ export function makeGlass() {
     uPress: { value: 0 },
     /** refractive displacement scale from config.js SHADER */
     uGlassRefraction: { value: SHADER.uGlassRefraction },
+    /** subtle sub-bass burst micro-tremor offset in UV space */
+    uTremor: { value: new THREE.Vector2() },
+    /** 0..1 active natural dissolve intensity for fluid UV-melt */
+    uDissolve: { value: 0 },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -46,8 +50,8 @@ export function makeGlass() {
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D tBg, tInk, tWet, tFluid, tNoise;
-uniform vec2 uRes, uMouse;
-uniform float uTime, uAspect, uHeat, uPress, uGlassRefraction;
+uniform vec2 uRes, uMouse, uTremor;
+uniform float uTime, uAspect, uHeat, uPress, uGlassRefraction, uDissolve;
 uniform vec4 uRipple;
 
 /** per-cell randomness from the baked white-noise channel */
@@ -59,7 +63,7 @@ float inkHeight(vec2 uv){
 }
 
 void main(){
-  vec2 uv = vUv;
+  vec2 uv = vUv + uTremor;
   vec2 asp = vec2(uAspect, 1.0);
   vec2 px = 1.0 / max(uRes, vec2(1.0));
 
@@ -145,10 +149,19 @@ void main(){
   dropOff.y -= drop * 0.0020;
   dropOff.x /= uAspect;
 
-  /* ---- ink + fluid heightfield gradient (Sobel-like normal) ----------- */
-  float ia = texture2D(tInk, uv).a;
-  float ix = inkHeight(uv + vec2(px.x, 0.0) * 1.6) - inkHeight(uv - vec2(px.x, 0.0) * 1.6);
-  float iy = inkHeight(uv + vec2(0.0, px.y) * 1.6) - inkHeight(uv - vec2(0.0, px.y) * 1.6);
+  /* ---- ink + fluid heightfield gradient (with curl UV-melt on dissolve) - */
+  vec2 inkUv = uv;
+  if (uDissolve > 0.002) {
+    vec2 mU = (uv * asp * 1.9 + vec2(uTime * 0.05, -uTime * 0.09)) * S;
+    vec2 mCurl = vec2(
+      texture2D(tNoise, mU).g - 0.5,
+      texture2D(tNoise, mU + vec2(0.41, 0.27)).r - 0.5
+    );
+    inkUv -= (mCurl * 0.014 + vec2(0.0, 0.008)) * uDissolve;
+  }
+  float ia = texture2D(tInk, inkUv).a;
+  float ix = inkHeight(inkUv + vec2(px.x, 0.0) * 1.6) - inkHeight(inkUv - vec2(px.x, 0.0) * 1.6);
+  float iy = inkHeight(inkUv + vec2(0.0, px.y) * 1.6) - inkHeight(inkUv - vec2(0.0, px.y) * 1.6);
   vec2 grad = vec2(ix, iy);
 
   /* ---- refracted background & pane surface ---------------------------- */

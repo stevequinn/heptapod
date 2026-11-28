@@ -182,18 +182,26 @@ body {
 #concept-input::placeholder {
   color: rgba(196, 214, 222, 0.34);
 }
-#concept-submit {
+#concept-submit, #concept-share, #concept-save {
   font: inherit;
   font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase;
   color: var(--ink-fg);
   background: rgba(196, 214, 222, 0.08);
   border: 1px solid rgba(196, 214, 222, 0.20);
   border-radius: 2px;
-  padding: 5px 10px;
+  padding: 5px 9px;
   cursor: none;
+  flex-shrink: 0;
   transition: color 0.25s ease, border-color 0.25s ease, background-color 0.25s ease;
 }
-#concept-submit:hover, #concept-submit:focus-visible {
+#concept-share, #concept-save {
+  background: transparent;
+  border-color: rgba(196, 214, 222, 0.12);
+  padding: 5px 7px;
+}
+#concept-submit:hover, #concept-submit:focus-visible,
+#concept-share:hover, #concept-share:focus-visible,
+#concept-save:hover, #concept-save:focus-visible {
   color: var(--ink-fg-bright);
   border-color: rgba(210, 228, 234, 0.45);
   background: rgba(196, 214, 222, 0.15);
@@ -287,7 +295,7 @@ body {
 /* Coarse pointer: no hovering cursor, no reticle. */
 @media (pointer: coarse) {
   body { cursor: auto; }
-  .concept-chip, #concept-submit, #actions button { cursor: pointer; }
+  .concept-chip, #concept-submit, #concept-share, #concept-save, #actions button { cursor: pointer; }
   #reticle { display: none; }
 }
 

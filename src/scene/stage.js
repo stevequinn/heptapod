@@ -242,6 +242,8 @@ export class Stage {
     this.glass.uniforms.uMouse.value.set(view.pointer.x, view.pointer.y);
     this.glass.uniforms.uHeat.value = view.heat;
     this.glass.uniforms.uPress.value = view.press ?? 0;
+    this.glass.uniforms.uTremor.value.set(view.tremor?.x ?? 0, view.tremor?.y ?? 0);
+    this.glass.uniforms.uDissolve.value = view.dissolve ?? 0;
     this.drawQuad(this.glass.mat, this.compRT);
 
     this.bloom.bright.uniforms.tIn.value = this.compRT.texture;

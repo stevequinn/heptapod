@@ -320,22 +320,25 @@ export function makePods(scene, fogColor, shared = {}) {
   const near = add(-18.5, 17.5, 1, 207, 1.3);
   const far = add(-32.0, 16.0, 0, 419, -0.3);
 
-  /* Pre-burst approach choreography state */
+  /* Pre-burst approach choreography state — Costello (right) & Abbott (left)
+     trade turns based on where the visitor asks on the pane. */
   const choreo = {
     active: 0,      // remaining hold/approach seconds
+    who: 'near',    // 'near' (Costello, right) or 'far' (Abbott, left)
     targetX: 0.5,
     targetY: 0.5,
   };
 
   /**
-   * Call when a glyph is requested so the near Heptapod visibly glides forward
-   * toward the glass immediately before the ink burst injects.
+   * Call when a glyph is requested so the creature on that side of the pane
+   * glides forward toward the glass immediately before the ink burst injects.
    *
    * @param {number} nx  0..1 from left
    * @param {number} ny  0..1 from top (ink canvas convention)
    */
   function triggerApproach(nx, ny) {
-    choreo.active = 1.65;
+    choreo.active = 1.75;
+    choreo.who = nx < 0.46 ? 'far' : 'near';
     choreo.targetX = nx;
     choreo.targetY = ny;
   }
@@ -356,35 +359,41 @@ export function makePods(scene, fogColor, shared = {}) {
    */
   function update(t, dt, focus, engage, press = 0) {
     choreo.active = Math.max(0, choreo.active - dt);
-    const approaching = clamp(choreo.active / 1.2, 0, 1);
+    const approaching = clamp(choreo.active / 1.25, 0, 1);
 
-    // During pre-burst choreography, aim specifically toward the upcoming glyph
     const effectiveFocus = approaching > 0.1
       ? { x: choreo.targetX, y: choreo.targetY }
       : focus;
+    const pressSide = effectiveFocus && effectiveFocus.x < 0.46 ? 'far' : 'near';
 
     for (const p of pods) {
       const near_ = p === near;
+      const isPrimary = approaching > 0.05
+        ? (choreo.who === (near_ ? 'near' : 'far'))
+        : (pressSide === (near_ ? 'near' : 'far'));
+
       const driftX = (Math.sin(t * p.spd.x + p.ph[0]) * 0.32
                     + Math.sin(t * p.spd.x * 0.37 + p.ph[1]) * 0.14) * p.amp.x;
       const driftY = (Math.sin(t * p.spd.y + p.ph[1]) * 0.28
                     + Math.sin(t * p.spd.y * 0.41 + p.ph[2]) * 0.10) * p.amp.y;
 
-      const reachGoal = near_
-        ? clamp(Math.max(approaching * 0.95, press * 0.85, engage * 0.45), 0, 1)
-        : clamp(approaching * 0.25 + press * 0.20, 0, 1);
-      const reachRate = reachGoal > p.approach ? 3.2 : 1.15;
+      const reachGoal = isPrimary
+        ? clamp(Math.max(approaching * 0.96, press * 0.88, engage * 0.45), 0, 1)
+        : clamp(approaching * 0.22 + press * 0.18, 0, 1);
+      const reachRate = reachGoal > p.approach ? 3.2 : 1.10;
       p.approach = lerp(p.approach, reachGoal, 1 - Math.exp(-dt * reachRate));
 
-      const followX = near_ ? (3.2 + p.approach * 2.4) : 0.9;
-      const followY = near_ ? (1.8 + p.approach * 1.1) : 0.5;
+      const followX = isPrimary ? (3.4 + p.approach * 2.8) : 0.95;
+      const followY = isPrimary ? (1.8 + p.approach * 1.1) : 0.50;
       const targetX = effectiveFocus ? (effectiveFocus.x - 0.5) * followX : 0;
       const targetY = effectiveFocus ? (0.5 - effectiveFocus.y) * followY : 0;
       const response = 1 - Math.exp(-dt * (engage > 0 || approaching > 0 || press > 0.1 ? 2.4 : 0.85));
       p.response.x = lerp(p.response.x, targetX, response);
       p.response.y = lerp(p.response.y, targetY, response);
 
-      p.z = p.baseZ + (near_ ? p.approach * 5.2 : p.approach * 2.2);
+      // Abbott (far) advances further in Z when speaking so it emerges clearly from the deep mist
+      const zAdvance = near_ ? 5.4 : 11.2;
+      p.z = p.baseZ + p.approach * zAdvance;
       p.mesh.position.set(
         p.homeX + driftX + p.response.x,
         p.homeY + driftY + p.response.y,
@@ -394,7 +403,7 @@ export function makePods(scene, fogColor, shared = {}) {
       // Slow cephalopod breathing undulation
       const sq = Math.sin(t * 0.38 + p.ph[2]);
       const sq2 = Math.sin(t * 0.38 + p.ph[2] - 0.8);
-      const reachScale = 1 + p.approach * (near_ ? 0.12 : 0.04);
+      const reachScale = 1 + p.approach * (near_ ? 0.12 : 0.14);
       p.mesh.scale.set(
         p.baseScale * reachScale * (1 + sq * p.stretch),
         p.baseScale * reachScale * (1 - (sq * 0.85 + sq2 * 0.15) * p.stretch),

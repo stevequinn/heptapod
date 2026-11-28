@@ -57,9 +57,16 @@ one layer, blend it by that layer's coverage.
 
 **No procedural noise in fragment shaders.** Phone GPUs run fragment floats at
 mediump; the old sin-hash fbm quantised into faint diagonal banding on mobile
-only. Everything smooth comes from the baked sheet in `scene/noise-tex.js`
-(R/G/B fbm fields, A white noise). Do not reintroduce `hash12`/`fbm` into
-scene shaders; sample the texture.
+only. Everything smooth — including the 2D curl velocity field in
+`scene/fluid.js` — comes from the baked sheet in `scene/noise-tex.js` (R/G/B
+fbm fields, A white noise). Do not reintroduce `hash12`/`fbm` into scene
+shaders; sample the texture.
+
+**Fluid FBO fallback & stability.** `scene/fluid.js` selects `HalfFloatType`
+when float render-target extensions are available and falls back to
+`UnsignedByteType` otherwise (with a small per-frame decay floor to prevent
+8-bit ghosting). Keep `dt` clamped to `0.033s` in both JS and GLSL so
+tab-switching never explodes fluid advection.
 
 **Ripples stay local.** The request ripple's radius is capped to the short side
 of the pane (`rMax` in `fog.js` and `glass.js`); an expanding ring larger than
@@ -70,12 +77,12 @@ that reads as a stray diagonal line across the screen, not as water.
 request — tap, key, ask, clear, the idle scene — cancels it. `?warm=` writes
 it immediately so warmed frames stay fixed compositions.
 
-**Sound etiquette.** First playback waits `SOUND.delay` (3 s) after the first
-gesture; the tone pauses on `visibilitychange` hidden (minimised, locked) and
-resumes when visible; the preference lives in `localStorage`
-(`heptapod.sound`, with a read-fallback to the old `arrival.sound`). Sound
-must only ever be started from a user gesture or the deliberate post-gesture
-delay.
+**Sound etiquette.** First playback waits `SOUND.delay` (`0.1 s`) after the
+first gesture; both the recorded room tone and the layered Web Audio graph
+pause/suspend on `visibilitychange` hidden (minimised, locked) and resume when
+visible; the preference lives in `localStorage` (`heptapod.sound`, with a
+read-fallback to the old `arrival.sound`). Sound must only ever be started
+from a user gesture or the deliberate post-gesture delay.
 
 **Mobile footer.** On coarse pointers the footer is one compact bottom line:
 hint left, Clear and Sound right, no key badges, no Ask/Hide buttons. Unwrap
@@ -104,7 +111,8 @@ quiet ring. Those two sentences catch most regressions by eye.
   (`preserveDrawingBuffer: false`). Verify by driving the page and reading
   state:
   - `window.heptapod` exposes `{ app, ink, stage, unwrap, sound,
-    requestGlyph, THREE, makeRingGlyph }`.
+    requestGlyph, synthesizeConcept, exportGlyphPng, shareUrl, SHADER, THREE,
+    makeRingGlyph }`.
   - To see rendered pixels, run the pass chain manually into a
     `WebGLRenderTarget` and `renderer.readRenderTargetPixels` (the pattern is
     in this file's history and easy to re-write from `stage.render`).

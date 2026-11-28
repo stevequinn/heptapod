@@ -17,7 +17,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import * as THREE from 'three';
-import { CONCEPTS, INK, SCENE, SHADER, UI, UNWRAP } from './config.js';
+import { CONCEPTS, INK, SCENE, SHADER, STYLE, UI, UNWRAP } from './config.js';
 import { clamp, hashString, lerp } from './lib/math.js';
 import { makeRingGlyph } from './ink/glyph.js';
 import { cloudTile } from './ink/smoke.js';
@@ -55,10 +55,13 @@ const pointer = createPointer(document.getElementById('scene-canvas'), chrome);
 const app = {
   clock: 0,
   heat: 0,
+  /** damped sub-bass micro-tremor synced to ink burst foley */
+  tremor: 0,
   /** decays after Clear so the fluid simulation shears captured ink upward */
   clearImpulse: 0,
   seed: flags.seed ?? 1337,
-  activeConcept: null,
+  lastSeed: flags.seed ?? 20240515,
+  activeConcept: flags.concept || null,
   spawnTimer: 7,
   last: performance.now() / 1000,
   frame: 0,
@@ -69,6 +72,8 @@ const app = {
   /** queued glyph waiting out the Heptapod pre-burst approach beat */
   pending: null,
 };
+
+const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 /* ── sizing ─────────────────────────────────────────────────────────────── */
 
@@ -87,12 +92,36 @@ setTimeout(() => cloudTile(), 1800);
 /* ── writing a glyph (with pre-burst Heptapod approach) ────────────────── */
 
 function currentView() {
+  const amp = reducedMotion ? 0 : app.tremor * 0.0022;
   return {
     clock: app.clock,
     pointer: { x: pointer.state.x, y: pointer.state.y },
     heat: app.heat,
     press: pointer.state.press,
     dissipate: clamp(Math.max(app.clearImpulse, ink.dissolvingStrength * 0.85), 0, 1),
+    dissolve: ink.dissolvingStrength,
+    tremor: {
+      x: Math.sin(app.clock * 47.0) * amp,
+      y: Math.cos(app.clock * 38.0) * amp * 0.85,
+    },
+  };
+}
+
+/**
+ * Derive subtle calibrated style overrides from a word or phrase so single
+ * austere concepts stay spare while longer sentences carry richer clusters
+ * and filaments — always clamped safely inside STYLE_RANGE by makeRingGlyph.
+ */
+function conceptStyle(phrase) {
+  if (!phrase) return {};
+  const words = phrase.trim().split(/\s+/).filter(Boolean).length;
+  const chars = phrase.trim().length;
+  const complexity = clamp((words - 1) * 0.30 + (chars - 5) / 36, -0.25, 1.0);
+  return {
+    clusterCount: STYLE.clusterCount + complexity * 1.15,
+    clusterDensity: STYLE.clusterDensity + Math.max(0, complexity) * 0.26,
+    filamentDensity: STYLE.filamentDensity + complexity * 0.42,
+    ringWobble: STYLE.ringWobble + Math.max(0, complexity) * 0.20,
   };
 }
 
@@ -122,12 +151,15 @@ function emitGlyph(nx, ny, opts = {}) {
 
   chrome.twist((seed % 5) * 72);
 
-  const glyph = makeRingGlyph(seed);
+  const styleOverrides = opts.style || (opts.concept ? conceptStyle(opts.concept) : {});
+  const glyph = makeRingGlyph(seed, styleOverrides);
   ink.add(glyph, nx * ink.size.x, ny * ink.size.y, R * glyph.scale, INK.drawSeconds, {
     concept: opts.concept || null,
   });
+  app.lastSeed = seed;
   app.activeConcept = opts.concept || null;
   app.spawnTimer = SCENE.quiet;
+  app.tremor = 1.0;
 
   if (!opts.silent) sound.playInkBurst(seed);
   updateModeLabel();
@@ -173,15 +205,108 @@ function synthesizeConcept(phrase, opts = {}) {
   const clean = String(phrase || '').trim();
   if (!clean) return null;
   const seed = hashString(clean);
-  // Deterministic placement near the center of the observation window
-  const fx = 0.42 + ((seed & 0xff) / 255) * 0.16;
+  app.lastSeed = seed;
+  app.activeConcept = clean;
+  // Deterministic placement across left/right of the window so Abbott & Costello trade turns
+  const fx = 0.36 + ((seed & 0xff) / 255) * 0.28;
   const fy = 0.44 + (((seed >>> 8) & 0xff) / 255) * 0.10;
   setActiveChip(clean);
+  if (!flags.warm && !flags.proof && window.history?.replaceState) {
+    const url = new URL(location.href);
+    url.searchParams.set('concept', clean);
+    url.searchParams.delete('seed');
+    window.history.replaceState(null, '', url.pathname + url.search);
+  }
   return requestGlyph(opts.nx ?? fx, opts.ny ?? fy, {
     ...opts,
     seed,
     concept: clean,
+    style: conceptStyle(clean),
   });
+}
+
+/** Build a shareable URL for the current concept or latest glyph seed. */
+function shareUrl() {
+  const latest = ink.latest() || ink.marks[ink.marks.length - 1] || null;
+  const url = new URL(location.origin + location.pathname);
+  const concept = conceptInput?.value.trim()
+    || app.pending?.opts?.concept
+    || latest?.concept
+    || app.activeConcept;
+  if (concept) {
+    url.searchParams.set('concept', concept);
+  } else {
+    const seed = app.pending?.opts?.seed ?? latest?.glyph?.seed ?? app.lastSeed;
+    url.searchParams.set('seed', String(seed));
+  }
+  return url.toString();
+}
+
+/** Copy text to clipboard, with an execCommand fallback for non-HTTPS LAN previews. */
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch { /* fall through to legacy copy */ }
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  ta.remove();
+  return ok;
+}
+
+/** Export the latest logogram as a crisp 1200x1200 misty glass PNG card. */
+function exportGlyphPng() {
+  const mark = ink.latest() || ink.marks[ink.marks.length - 1];
+  if (!mark) return false;
+  const S = 1200;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const ctx = cv.getContext('2d');
+
+  // Moody Arrival observation-window radial mist backdrop
+  const bg = ctx.createRadialGradient(S * 0.5, S * 0.44, S * 0.08, S * 0.5, S * 0.5, S * 0.72);
+  bg.addColorStop(0.0, '#6a7d82');
+  bg.addColorStop(0.55, '#3b4d53');
+  bg.addColorStop(1.0, '#121c20');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, S, S);
+
+  // Render the glyph cleanly at high resolution from its calibrated ops
+  const R = S * 0.295 * (mark.glyph.scale || 1);
+  ctx.save();
+  ctx.translate(S * 0.5, S * 0.48);
+  ctx.scale(R, R);
+  for (const op of mark.glyph.ops) op.draw(ctx);
+  ctx.restore();
+
+  // Subtle diegetic label along the bottom edge
+  const label = mark.concept
+    ? `${mark.concept.toUpperCase()}  ·  HEPTAPOD B`
+    : `SEED ${mark.glyph.seed}  ·  HEPTAPOD B`;
+  ctx.fillStyle = 'rgba(218, 232, 238, 0.58)';
+  ctx.font = '400 18px ui-monospace, "SFMono-Regular", Menlo, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, S * 0.5, S - 48);
+
+  const slug = (mark.concept || String(mark.glyph.seed))
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'logogram';
+
+  const a = document.createElement('a');
+  a.download = `heptapod-${slug}.png`;
+  a.href = cv.toDataURL('image/png');
+  a.click();
+  return true;
 }
 
 function spawnGlyph() {
@@ -209,7 +334,23 @@ function writeOpening() {
 const chipsWrap = document.getElementById('concept-chips');
 const conceptForm = document.getElementById('concept-form');
 const conceptInput = document.getElementById('concept-input');
+const shareBtn = document.getElementById('concept-share');
+const saveBtn = document.getElementById('concept-save');
 const chipButtons = new Map();
+
+shareBtn?.addEventListener('click', async () => {
+  chrome.wake();
+  const url = shareUrl();
+  await copyText(url);
+  const prev = shareBtn.textContent;
+  shareBtn.textContent = 'Copied';
+  setTimeout(() => { shareBtn.textContent = prev; }, 1400);
+});
+
+saveBtn?.addEventListener('click', () => {
+  chrome.wake();
+  exportGlyphPng();
+});
 
 function setActiveChip(label) {
   const norm = label ? label.trim().toLowerCase() : '';
@@ -317,6 +458,7 @@ keys.on('m', toggleSound);
 /* Pointer press-and-hold on the observation glass vs. quick tap/click. */
 window.addEventListener('pointerdown', (e) => {
   sound.start();
+  pointer.requestGyro();
   chrome.wake();
   if (e.target instanceof Element && e.target.closest('#ui, #synthesizer')) return;
   if (pointer.beginPress(e, app.clock)) {
@@ -381,6 +523,7 @@ function step(dt, draw = true, stepFluidOffline = false) {
   ink.update(dt);
 
   app.heat = Math.max(0, app.heat - dt * 0.55);
+  app.tremor = Math.max(0, app.tremor * Math.exp(-dt * 4.2) - dt * 0.05);
   app.clearImpulse = Math.max(0, app.clearImpulse - dt * 0.36);
 
   /* --- fog & towering Heptapods --------------------------------------- */
@@ -511,6 +654,8 @@ window.heptapod = {
   sound,
   requestGlyph,
   synthesizeConcept,
+  exportGlyphPng,
+  shareUrl,
   SHADER,
   THREE,
   makeRingGlyph,
