@@ -3,24 +3,22 @@
 
    Wiring. Everything with real behaviour lives in its own module:
 
-     config.js         every tunable
-     lib/math.js       noise, easing, the event bus
-     ca/               Wolfram's cellular automaton — the experiment, not the
-                       render path; see ink/blot.js for why
-     ink/glyph.js      one logogram, as a list of weighted draw ops
-     ink/blot.js       the ink blot dropped on the ring
-     ink/offshoots.js  the filaments and spatter leaving a blot
-     ink/writer.js     the ink buffer and the life of each inscription
-     unwrap/           the twelve-section analytic view
-     scene/            WebGL: fog, glass, bloom, grade
-     ui/               chrome and input
+     config.js         every tunable (STYLE, SHADER, CONCEPTS, AUDIO, UI)
+     lib/math.js       noise, easing, deterministic string hashing
+     ca/               Wolfram's cellular automaton — kept as an experiment
+     ink/              calibrated deposition logogram generator & InkWriter
+     unwrap/           the twelve-section analytic view & proof sheet
+     scene/            WebGL: volumetric fog, towering Heptapods, ping-pong
+                       fluid wisps, thick glass composite, bloom & grade
+     ui/               auto-hiding chrome, concept synthesizer, press/gyro
+                       input, layered Web Audio foley + room tone
 
-   This file owns the clock, the pointer, and the decision to write a glyph.
+   This file owns the clock, pointer/concept orchestration, and glyph requests.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import * as THREE from 'three';
-import { INK, SCENE, UNWRAP } from './config.js';
-import { clamp, lerp } from './lib/math.js';
+import { CONCEPTS, INK, SCENE, SHADER, UI, UNWRAP } from './config.js';
+import { clamp, hashString, lerp } from './lib/math.js';
 import { makeRingGlyph } from './ink/glyph.js';
 import { cloudTile } from './ink/smoke.js';
 import { InkWriter } from './ink/writer.js';
@@ -36,9 +34,6 @@ window.addEventListener('unhandledrejection', (ev) => chrome.fatal(ev.reason));
 
 const flags = queryFlags();
 
-/* The proof sheet replaces the whole app, so it has to come first: it draws
-   glyphs with no scene, fog or grade, which is the only way to see what the
-   generator actually produced. */
 if (flags.proof) {
   const { renderProofSheet } = await import('./unwrap/proof.js');
   renderProofSheet(flags.proof, { unwrap: flags.unwrap });
@@ -46,8 +41,6 @@ if (flags.proof) {
   boot();
 }
 
-/* Everything below is the app. It lives inside a function rather than at
-   module scope only so the proof sheet can return early. */
 function boot() {
 const stage = new Stage(document.body);
 const ink = new InkWriter();
@@ -62,9 +55,10 @@ const pointer = createPointer(document.getElementById('scene-canvas'), chrome);
 const app = {
   clock: 0,
   heat: 0,
+  /** decays after Clear so the fluid simulation shears captured ink upward */
+  clearImpulse: 0,
   seed: flags.seed ?? 1337,
-  /** cycles the visual composition; no translation is implied by this */
-  response: 1,
+  activeConcept: null,
   spawnTimer: 7,
   last: performance.now() / 1000,
   frame: 0,
@@ -72,6 +66,8 @@ const app = {
   openingAt: 3.0,
   openingDone: false,
   openingCancelled: false,
+  /** queued glyph waiting out the Heptapod pre-burst approach beat */
+  pending: null,
 };
 
 /* ── sizing ─────────────────────────────────────────────────────────────── */
@@ -86,90 +82,205 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-/* The ink-in-water sheet is generated once per session (~90ms of noise);
-   warm it once the scene is up so the first glyph request does not pay it. */
 setTimeout(() => cloudTile(), 1800);
 
-/* ── writing a glyph ───────────────────────────────────────────────────── */
+/* ── writing a glyph (with pre-burst Heptapod approach) ────────────────── */
+
+function currentView() {
+  return {
+    clock: app.clock,
+    pointer: { x: pointer.state.x, y: pointer.state.y },
+    heat: app.heat,
+    press: pointer.state.press,
+    dissipate: clamp(Math.max(app.clearImpulse, ink.dissolvingStrength * 0.85), 0, 1),
+  };
+}
+
+function updateModeLabel() {
+  if (unwrap.on) {
+    chrome.setMode('Twelve&nbsp;sections&nbsp;&nbsp;·&nbsp;&nbsp;Unwrapped');
+  } else if (app.activeConcept) {
+    const safe = app.activeConcept.replace(/[<>&]/g, '');
+    chrome.setMode(`Heptapod&nbsp;B&nbsp;&nbsp;·&nbsp;&nbsp;${safe}`);
+  } else {
+    chrome.setMode('Heptapod&nbsp;B&nbsp;&nbsp;·&nbsp;&nbsp;Containment');
+  }
+}
 
 /**
- * A request produces a complete logogram, not an unexplained splat: the
- * creature responds where you asked, and the oldest inscription starts
- * dissolving if the glass is already full. Ink is translucent and composited
- * in draw order, so clicking an existing glyph adds a second inscription on
- * top of it — nothing is erased first.
+ * Emit a logogram onto the ink buffer and trigger fluid burst + acoustic foley.
  */
-function requestGlyph(nx, ny) {
-  /* whoever asks — the visitor, the idle scene — has pre-empted the opening
-     inscription */
-  app.openingCancelled = true;
+function emitGlyph(nx, ny, opts = {}) {
   const R = Math.min(ink.size.x * 0.28, ink.size.y * 0.225);
   const mx = (R * 1.28) / ink.size.x, my = (R * 1.28) / ink.size.y;
   nx = clamp(nx, mx, 1 - mx);
   ny = clamp(ny, my, 1 - my);
 
-  app.seed = (app.seed * 1103515245 + 12345) >>> 0;
-  chrome.twist((app.seed % 5) * 72);
+  const seed = opts.seed != null
+    ? (opts.seed >>> 0)
+    : ((app.seed = (app.seed * 1103515245 + 12345) >>> 0));
 
-  const glyph = makeRingGlyph(app.seed);
-  ink.add(glyph, nx * ink.size.x, ny * ink.size.y, R * glyph.scale, INK.drawSeconds);
+  chrome.twist((seed % 5) * 72);
+
+  const glyph = makeRingGlyph(seed);
+  ink.add(glyph, nx * ink.size.x, ny * ink.size.y, R * glyph.scale, INK.drawSeconds, {
+    concept: opts.concept || null,
+  });
+  app.activeConcept = opts.concept || null;
   app.spawnTimer = SCENE.quiet;
 
-  stage.fog.uniforms.uRipple.value.set(nx, 1 - ny, app.clock, 0.7);
-  stage.glass.uniforms.uRipple.value.set(nx, 1 - ny, app.clock, 0.7);
-  app.heat = 1;
-
+  if (!opts.silent) sound.playInkBurst(seed);
+  updateModeLabel();
   if (unwrap.on) unwrap.invalidate();
   return glyph;
 }
 
 /**
- * The passive scene. One inscription at a time; further glyphs are responses
- * to the visitor, not endless background scribbling.
+ * Request a logogram. Fires one cohesive ripple + heat pulse immediately on
+ * request while the near Heptapod glides forward (`SCENE.approachDelay`)
+ * before the ink condenses. Passing `{ immediate: true }` emits synchronously.
  */
-function spawnGlyph() {
-  if (ink.count) return;
-  requestGlyph(Math.random() * 0.11 + 0.35, Math.random() * 0.11 + 0.44);
+function requestGlyph(nx, ny, opts = {}) {
+  app.openingCancelled = true;
+  stage.podField.triggerApproach(nx, ny);
+
+  const R = Math.min(ink.size.x * 0.28, ink.size.y * 0.225);
+  const mx = (R * 1.28) / ink.size.x, my = (R * 1.28) / ink.size.y;
+  const rx = clamp(nx, mx, 1 - mx);
+  const ry = clamp(ny, my, 1 - my);
+
+  stage.fog.uniforms.uRipple.value.set(rx, 1 - ry, app.clock, 0.68);
+  stage.glass.uniforms.uRipple.value.set(rx, 1 - ry, app.clock, 0.68);
+  app.heat = 1;
+
+  if (opts.immediate) {
+    return emitGlyph(rx, ry, opts);
+  }
+
+  app.pending = {
+    at: app.clock + SCENE.approachDelay,
+    nx: rx,
+    ny: ry,
+    opts,
+  };
+  return null;
 }
 
 /**
- * The piece's first inscription, in a fixed composition — left of the near
- * hand, nearly half the viewport tall. It is written by `step` a beat after
- * load rather than at construction, so the window opens empty and quiet;
- * any request from the visitor before that beat takes its place.
+ * Deterministically hash a word or phrase into a repeatable logogram seed.
  */
-function writeOpening() {
-  const opening = makeRingGlyph(20240515);
-  ink.add(opening,
-    ink.size.x * 0.39, ink.size.y * 0.49,
-    Math.min(ink.size.x * 0.31, ink.size.y * 0.255), 3.1);
+function synthesizeConcept(phrase, opts = {}) {
+  const clean = String(phrase || '').trim();
+  if (!clean) return null;
+  const seed = hashString(clean);
+  // Deterministic placement near the center of the observation window
+  const fx = 0.42 + ((seed & 0xff) / 255) * 0.16;
+  const fy = 0.44 + (((seed >>> 8) & 0xff) / 255) * 0.10;
+  setActiveChip(clean);
+  return requestGlyph(opts.nx ?? fx, opts.ny ?? fy, {
+    ...opts,
+    seed,
+    concept: clean,
+  });
 }
 
-/* ── actions ───────────────────────────────────────────────────────────── *
-   One definition per action, shared by the keyboard and the on-screen
-   buttons. On a touch screen the buttons are the way to reach Clear and
-   Sound; Ask is the scene itself (tap anywhere) and Unwrap is keyboard-only,
-   so neither needs a button there. */
+function spawnGlyph() {
+  if (ink.count || app.pending) return;
+  setActiveChip(null);
+  requestGlyph(Math.random() * 0.14 + 0.36, Math.random() * 0.11 + 0.43);
+}
+
+function writeOpening() {
+  if (flags.concept) {
+    synthesizeConcept(flags.concept, { immediate: true, silent: true });
+    return;
+  }
+  const opening = makeRingGlyph(flags.seed ?? 20240515);
+  stage.podField.triggerApproach(0.39, 0.49);
+  ink.add(
+    opening,
+    ink.size.x * 0.39, ink.size.y * 0.49,
+    Math.min(ink.size.x * 0.31, ink.size.y * 0.255), 3.1,
+  );
+}
+
+/* ── concept synthesizer UI ─────────────────────────────────────────────── */
+
+const chipsWrap = document.getElementById('concept-chips');
+const conceptForm = document.getElementById('concept-form');
+const conceptInput = document.getElementById('concept-input');
+const chipButtons = new Map();
+
+function setActiveChip(label) {
+  const norm = label ? label.trim().toLowerCase() : '';
+  for (const [key, btn] of chipButtons) {
+    btn.classList.toggle('active', key === norm);
+  }
+}
+
+if (chipsWrap) {
+  for (const label of CONCEPTS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'concept-chip';
+    btn.textContent = label;
+    btn.addEventListener('click', () => {
+      sound.start();
+      chrome.wake();
+      if (conceptInput) conceptInput.value = label;
+      synthesizeConcept(label);
+    });
+    chipsWrap.appendChild(btn);
+    chipButtons.set(label.toLowerCase(), btn);
+  }
+}
+
+conceptForm?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  sound.start();
+  chrome.wake();
+  const value = conceptInput?.value.trim();
+  if (!value) {
+    askGlyph();
+    return;
+  }
+  synthesizeConcept(value);
+  conceptInput?.blur();
+});
+
+/* ── actions ───────────────────────────────────────────────────────────── */
 
 function askGlyph() {
-  requestGlyph(pointer.state.inside ? pointer.state.tx : 0.42,
-               pointer.state.inside ? 1 - pointer.state.ty : 0.5);
+  setActiveChip(null);
+  requestGlyph(
+    pointer.state.inside ? pointer.state.tx : 0.44,
+    pointer.state.inside ? 1 - pointer.state.ty : 0.49,
+  );
 }
 
 function clearInk() {
   app.openingCancelled = true;
+  app.pending = null;
+  app.activeConcept = null;
+  setActiveChip(null);
+  if (conceptInput) conceptInput.value = '';
+
+  // Hand live ink over to the GPU fluid FBO so it shears upward into curling wisps
+  if (ink.count > 0) {
+    app.clearImpulse = 1.0;
+    stage.stepFluid(ink, { ...currentView(), dissipate: 1.0 }, 1 / 60, true);
+    sound.playClear();
+  }
+
   ink.clear();
-  app.spawnTimer = 2;
+  app.spawnTimer = 2.6;
+  updateModeLabel();
   unwrap.invalidate();
 }
 
 function setUnwrap(on) {
   unwrap.set(on);
-  chrome.setMode(
-    on
-      ? 'Twelve&nbsp;sections&nbsp;&nbsp;·&nbsp;&nbsp;Unwrapped'
-      : 'Heptapod&nbsp;B&nbsp;&nbsp;·&nbsp;&nbsp;Containment',
-  );
+  updateModeLabel();
 }
 
 const sound = createSound();
@@ -196,34 +307,60 @@ for (const [id, fn] of [
 }
 paintSound();
 
-/* Unwrap deliberately has no button — it is a keyboard view (U). */
-const keys = createKeys();
+const keys = createKeys(chrome);
 keys.on('space', askGlyph);
 keys.on('c', clearInk);
 keys.on('h', () => chrome.toggleHidden());
 keys.on('u', () => setUnwrap(!unwrap.on));
 keys.on('m', toggleSound);
 
-/* Sound cannot start before the visitor has interacted with the page, so the
-   first gesture of any kind arms it. The controls live inside #ui: a press
-   there is a control press, not a request for a glyph. */
+/* Pointer press-and-hold on the observation glass vs. quick tap/click. */
 window.addEventListener('pointerdown', (e) => {
   sound.start();
-  if (e.target instanceof Element && e.target.closest('#ui')) return;
-  if (pointer.press(e)) requestGlyph(pointer.state.tx, 1 - pointer.state.ty);
+  chrome.wake();
+  if (e.target instanceof Element && e.target.closest('#ui, #synthesizer')) return;
+  if (pointer.beginPress(e, app.clock)) {
+    sound.playGlassTouch();
+  }
 });
+
+function finishPointer() {
+  const kind = pointer.endPress();
+  if (kind === 'tap') {
+    setActiveChip(null);
+    requestGlyph(pointer.state.tx, 1 - pointer.state.ty);
+  }
+}
+window.addEventListener('pointerup', finishPointer);
+window.addEventListener('pointercancel', () => pointer.endPress());
 window.addEventListener('keydown', () => sound.start());
+
 /* ── the frame ─────────────────────────────────────────────────────────── */
 
-function step(dt, draw = true) {
+function step(dt, draw = true, stepFluidOffline = false) {
   app.clock += dt;
   app.frame++;
 
-  pointer.step(dt);
+  pointer.step(dt, app.clock);
   pointer.decay(dt);
+  sound.setGlassHold(pointer.state.press);
 
-  /* Spawn cadence follows engagement, but stays slow enough that the pane
-     never silts up: idle is roughly one ring every six to nine seconds. */
+  // Holding palm on the glass long enough elicits a Heptapod response right there
+  if (pointer.state.down
+    && !pointer.state.holdResponded
+    && app.clock - pointer.state.downAt >= UI.holdRespondSeconds) {
+    pointer.state.holdResponded = true;
+    setActiveChip(null);
+    requestGlyph(pointer.state.tx, 1 - pointer.state.ty);
+  }
+
+  // Fire queued glyph once the Heptapod pre-burst approach beat completes
+  if (app.pending && app.clock >= app.pending.at) {
+    const req = app.pending;
+    app.pending = null;
+    emitGlyph(req.nx, req.ny, req.opts);
+  }
+
   app.spawnTimer -= dt;
   if (app.spawnTimer <= 0) {
     const busy = Math.min(pointer.state.moved, 60) / 60;
@@ -232,8 +369,6 @@ function step(dt, draw = true) {
     app.spawnTimer = lerp(lo, hi, Math.random());
   }
 
-  /* The opening inscription arrives on its own beat — and only if nobody has
-     asked for anything yet. */
   if (!app.openingDone) {
     if (app.openingCancelled) {
       app.openingDone = true;
@@ -245,58 +380,55 @@ function step(dt, draw = true) {
 
   ink.update(dt);
 
-  /* --- fog and the creatures ----------------------------------------- */
-  stage.fog.uniforms.uTime.value = app.clock;
-  stage.fog.uniforms.uCam.value.set(pointer.state.x - 0.5, pointer.state.y - 0.5);
+  app.heat = Math.max(0, app.heat - dt * 0.55);
+  app.clearImpulse = Math.max(0, app.clearImpulse - dt * 0.36);
 
-  /* The write-head only glows while the stroke is genuinely in progress.
-     Once a glyph is finished there is no head, and the previous frame's glow
-     must be allowed to fall away rather than linger as a stray bright dot. */
+  /* --- fog & towering Heptapods --------------------------------------- */
+  const camX = (pointer.state.x - 0.5) + pointer.state.gx;
+  const camY = (pointer.state.y - 0.5) + pointer.state.gy;
+  stage.fog.uniforms.uTime.value = app.clock;
+  stage.fog.uniforms.uCam.value.set(camX, camY);
+
   const head = ink.head;
   if (head) {
     const hx = head.x / ink.size.x, hy = 1 - head.y / ink.size.y;
     const k = clamp(head.t, 0, 1);
-    stage.fog.uniforms.uGlow.value.set(hx, hy, 0.34 * k, 0.050 + 0.018 * k);
+    stage.fog.uniforms.uGlow.value.set(hx, hy, 0.36 * k, 0.055 + 0.020 * k);
   } else {
     const g = stage.fog.uniforms.uGlow.value;
     g.z = lerp(g.z, 0, dt * 4);
     g.w = lerp(g.w, 0.04, dt * 4);
   }
 
-  app.heat = Math.max(0, app.heat - dt * 0.55);
-
-  /* The creatures lean toward wherever the writing is. Both branches are in
-     the same convention — y measured from the top, like the ink canvas and
-     like the pointer branch's `1 -` — so writing high on the pane draws the
-     limbs up. (The head branch used to be flipped, and they leaned away.) */
   const focus = head
     ? { x: head.x / ink.size.x, y: head.y / ink.size.y }
-    : (pointer.state.inside ? { x: pointer.state.x, y: 1 - pointer.state.y } : null);
-  stage.podField.update(app.clock, dt, focus, head ? 1 : 0);
+    : (pointer.state.inside || pointer.state.down
+      ? { x: pointer.state.x, y: 1 - pointer.state.y }
+      : null);
+  stage.podField.update(app.clock, dt, focus, head ? 1 : 0, pointer.state.press);
 
-  stage.bgCam.position.x = (pointer.state.x - 0.5) * 0.5;
-  stage.bgCam.position.y = (pointer.state.y - 0.5) * 0.4;
+  stage.bgCam.position.x = camX * 0.6;
+  stage.bgCam.position.y = camY * 0.45;
   stage.bgCam.lookAt(0, 0, -30);
 
   if (flags.debug) report();
 
-  if (!draw) return;
+  const view = currentView();
+  if (!draw) {
+    if (stepFluidOffline) stage.stepFluid(ink, view, dt, false);
+    return;
+  }
 
-  stage.render(ink, {
-    clock: app.clock,
-    pointer: { x: pointer.state.x, y: pointer.state.y },
-    heat: app.heat,
-  });
-
+  stage.render(ink, view, dt);
   unwrap.draw(unwrap.on ? ink.latest() : null, ink.revision);
-
   chrome.pulse(1 + app.heat * 0.55);
 }
 
 function tick() {
   requestAnimationFrame(tick);
   const now = performance.now() / 1000;
-  const dt = Math.min(now - app.last, 0.05);
+  // Clamp dt to 0.033s so tab-switching never destabilizes fluid advection
+  const dt = Math.min(now - app.last, 0.033);
   app.last = now;
   step(dt);
 }
@@ -316,12 +448,12 @@ function report() {
     }
   } catch { /* canvas not readable; skip */ }
   const marks = ink.marks
-    .map((m) => `${m.idx}/${m.glyph.ops.length} t=${m.t.toFixed(2)}` +
+    .map((m) => `${m.concept ? `"${m.concept}" ` : ''}${m.idx}/${m.glyph.ops.length} t=${m.t.toFixed(2)}` +
       (m.dissolving ? ` q=${m.q.toFixed(2)}` : ` a=${m.alpha.toFixed(2)}`))
     .join('\n         ');
   chrome.setDebug(
-    `frame ${app.frame}  clock ${app.clock.toFixed(1)}s\n` +
-    `marks ${ink.count} (${INK.max} held, plus any retiring)\n` +
+    `frame ${app.frame}  clock ${app.clock.toFixed(1)}s  fluid ${stage.fluidTargetType}\n` +
+    `marks ${ink.count} (${INK.max} held, plus any retiring)  press ${pointer.state.press.toFixed(2)}\n` +
     `  ${marks || '—'}\n` +
     `ink ${ink.canvas.width}x${ink.canvas.height}  css ${stage.width}x${stage.height}\n` +
     `ink coverage ${nz} sampled, peak alpha ${peak}, mean ${nz ? (sum / nz).toFixed(0) : 0}\n` +
@@ -333,9 +465,6 @@ function report() {
 
 /* ── boot ──────────────────────────────────────────────────────────────── */
 
-/* A warmed frame is a fixed composition and the opening inscription is part
-   of it, so the warm-up writes it immediately instead of waiting out the
-   beat. A normal load leaves it to `step`. */
 if (flags.warm > 0) {
   writeOpening();
   app.openingDone = true;
@@ -352,16 +481,13 @@ if (flags.at) {
   pointer.state.y = pointer.state.ty;
   pointer.state.moved = 40;
 }
-if (flags.click) requestGlyph(pointer.state.tx, 1 - pointer.state.ty);
+if (flags.click) requestGlyph(pointer.state.tx, 1 - pointer.state.ty, { immediate: true });
 
 stage.renderer.compile(stage.bgScene, stage.bgCam);
 
-/* Deterministic warm-up for screenshots and tests: `?warm=9` fast-forwards
-   nine seconds at a fixed timestep and paints once. The boot veil comes off
-   immediately rather than fading, so a screenshot taken straight after load is
-   the warmed-up frame and not a half-faded one. */
 if (flags.warm > 0) {
-  for (let i = 0, n = Math.round(flags.warm * 60); i < n; i++) step(1 / 60, false);
+  const n = Math.round(flags.warm * 60);
+  for (let i = 0; i < n; i++) step(1 / 60, false, i >= n - 60);
   step(0, true);
   chrome.reveal();
   chrome.dismissBoot(true);
@@ -375,7 +501,18 @@ if (flags.warm > 0) {
   });
 }
 
-/* expose a little of the internals, so the scene can be driven from a console
-   or a screenshot harness without reaching into module scope */
-window.heptapod = { app, ink, stage, unwrap, sound, requestGlyph, THREE, makeRingGlyph };
+window.addEventListener('beforeunload', () => stage.dispose());
+
+window.heptapod = {
+  app,
+  ink,
+  stage,
+  unwrap,
+  sound,
+  requestGlyph,
+  synthesizeConcept,
+  SHADER,
+  THREE,
+  makeRingGlyph,
+};
 }

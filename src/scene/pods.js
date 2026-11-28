@@ -1,35 +1,28 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Heptapod silhouettes.
+   Heptapod presences — Costello & Abbott.
 
-   What is visible in the film is a hanging hand: a broad, indistinct wrist
-   disappearing into the fog above, then five long separate drooping digits.
-   No radial spokes, no eyes, no body, no spider.
+   Towering, deeply veiled seven-limbed silhouettes drifting inside the
+   volumetric chamber mist. Rather than a close-up hand, each figure reads as
+   a massive, solemn vertical mantle emerging from the upper haze with seven
+   long, asymmetrical sweeping limbs descending into the lower fog — translucent
+   at the flanks, dense at the core, and softened by foreground mist veils so
+   they remain uncanny presences rather than hard cut-outs.
 
-   Two textures are made — one heavily blurred for the creature further back,
-   one softer — and both pods share them, so each figure reads as the same
-   species.
-
-   The bodies are translucent. The alpha the texture already carries is a
-   measure of how much body the light crossed, so it drives absorption: the
-   dense core goes darker, the thin flanks keep enough of the light behind
-   them to glow. A mottle field breaks the interior the way flesh and gristle
-   do, and a screen-space veil of the fog's own noise — sampled at a parallax
-   rate between the camera and the creatures — lets mist pass in front of
-   them, so they sit *in* the volume rather than being pasted over it.
-
-   The limbs carry their joints as shading, not as anatomy: each digit
-   darkens softly where it bends, in wide low-edged bands that read as tone
-   beneath the surface, and the palm shades where the digits root — where a
-   hand's knuckles would be, on a creature that has none. The shading rides
-   in the texture's colour channel (the shader reads the body from alpha,
-   the joints from colour), and reads below the core tone, as density the
-   light does not get through.
+   Choreography: before a requested logogram bursts onto the glass, the near
+   presence smoothly advances toward the pane and leans toward the request
+   point (an anticipation beat), then slowly recedes into the mist. Holding a
+   palm against the glass likewise draws the near creature forward.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import * as THREE from 'three';
+import { SHADER } from '../config.js';
 import { lerp, clamp, mulberry32, rr } from '../lib/math.js';
 
 /**
+ * Paint a towering, organic seven-limbed Heptapod silhouette onto a soft
+ * alpha/tone canvas texture. White RGB carries the translucent body (alpha =
+ * optical thickness); darkened RGB streaks carry internal density folds.
+ *
  * @param {number} seed
  * @param {number} blurPx
  * @returns {THREE.CanvasTexture}
@@ -40,144 +33,138 @@ export function makeHeptapodTexture(seed, blurPx) {
   cv.width = cv.height = S;
   const g = cv.getContext('2d');
   const rng = mulberry32(seed);
+
   g.fillStyle = '#fff';
   g.filter = `blur(${blurPx}px)`;
 
-  /* Wrist and forearm. The sides slant and the shape runs off the top of the
-     canvas on purpose: a shape with near-vertical sides and a flat top edge
-     reads as a rectangular slab hanging in the fog, which is the single thing
-     most likely to make these look like cut paper rather than a limb. */
+  /* ---- towering upper mantle / columnar torso -------------------------- */
+  /* Broad, solemn cephalopod mantle rising into the upper mist and narrowing
+     into a muscular waist where the seven sweeping limbs divide. */
   g.beginPath();
-  g.moveTo(196, -60);
-  g.bezierCurveTo(198, 30, 176, 104, 168, 158);
-  g.bezierCurveTo(158, 196, 176, 226, 210, 240);
-  g.bezierCurveTo(246, 255, 296, 252, 324, 228);
-  g.bezierCurveTo(344, 210, 336, 178, 322, 148);
-  g.bezierCurveTo(308, 104, 306, 34, 316, -60);
+  g.moveTo(212, -40);
+  g.bezierCurveTo(170, 26, 152, 92, 166, 156);
+  g.bezierCurveTo(176, 198, 194, 228, 214, 248);
+  g.bezierCurveTo(238, 264, 274, 264, 298, 248);
+  g.bezierCurveTo(318, 228, 336, 198, 346, 156);
+  g.bezierCurveTo(360, 92, 342, 26, 300, -40);
   g.closePath();
   g.fill();
 
-  /* Root shading. Five soft dark arcs sit where the digits root into the
-     palm — where a hand's knuckles would be, on a creature that has none.
-     Drawn as tone into the colour channel (the shader reads the body from
-     its alpha and the joints from its colour), blurred with everything
-     else, and the quietest of the shading: the palm is where the
-     creature most easily turns into a hand. */
-  g.strokeStyle = 'rgba(0, 0, 0, 0.38)';
-  g.lineWidth = 4.5;
+  /* Internal mantle shadow folds — read as deep subsurface density beneath
+     the translucent flanks, never as crisp lines. */
+  g.strokeStyle = 'rgba(0, 0, 0, 0.34)';
+  g.lineWidth = 10;
   g.lineCap = 'round';
-  for (const [rx, ry] of [[190, 196], [206, 221], [240, 230], [276, 230], [311, 205]]) {
+  for (let i = -1; i <= 1; i++) {
+    const ox = 256 + i * 34 + rr(rng, -6, 6);
     g.beginPath();
-    g.moveTo(rx - 9, ry + 4);
-    g.quadraticCurveTo(rx, ry + 15, rx + 9, ry + 4);
+    g.moveTo(ox, 54);
+    g.quadraticCurveTo(ox + i * 10, 148, ox + i * 4, 232);
     g.stroke();
   }
 
   /**
-   * One digit, as a closed tapered ribbon around a quadratic centre-line.
-   * Outlined rather than stroked: a stroked path with round caps turns every
-   * fingertip into a round dot, which is the giveaway of a drawn hand.
-   *
-   * The digit carries its joints as shading, not as anatomy. The stations
-   * are irregularly spaced — a creature's segmentation, not a hand's three
-   * phalanges — the width swells by only a whisper, and what marks each
-   * station is a wide, soft, dark band that reads as tone beneath the
-   * surface. A small pad before the tip echoes the ink's tip bulbs, so the
-   * creatures and their script share a vocabulary.
+   * Draw one sweeping, tapered limb along a cubic curve with subtle organic
+   * swellings and soft internal joint tone.
    */
-  function digit(x0, y0, cx, cy, x1, y1, w0, w1) {
-    const joints = [];
-    for (let k = 0; k < 3; k++) joints.push(0.26 + k * 0.25 + rr(rng, -0.03, 0.10));
-    const bulge = rr(rng, 0.10, 0.16);
-    const pad = rr(rng, 0.12, 0.18);
-    const SIG = 0.032;
-    const widthAt = (t) => {
-      let j = 0;
-      for (const jt of joints) j += Math.exp(-Math.pow((t - jt) / SIG, 2));
-      j += pad * Math.exp(-Math.pow((t - 0.93) / 0.05, 2));
-      return lerp(w0, w1, Math.pow(t, 0.84))
-           * (1 + 0.09 * Math.sin(t * 15 + seed * 0.07))
-           * (1 + bulge * j);
-    };
-    const point = (t) => {
+  function limb(x0, y0, c1x, c1y, c2x, c2y, x1, y1, w0, w1, opacity = 1) {
+    const N = 84;
+    const stations = [
+      0.28 + rr(rng, -0.04, 0.06),
+      0.56 + rr(rng, -0.04, 0.06),
+      0.80 + rr(rng, -0.04, 0.05),
+    ];
+    const bulge = rr(rng, 0.08, 0.14);
+
+    const pt = (t) => {
       const q = 1 - t;
+      const q2 = q * q, q3 = q2 * q;
+      const t2 = t * t, t3 = t2 * t;
       return [
-        q * q * x0 + 2 * q * t * cx + t * t * x1,
-        q * q * y0 + 2 * q * t * cy + t * t * y1,
+        q3 * x0 + 3 * q2 * t * c1x + 3 * q * t2 * c2x + t3 * x1,
+        q3 * y0 + 3 * q2 * t * c1y + 3 * q * t2 * c2y + t3 * y1,
       ];
     };
-    const normal = (t) => {
+    const norm = (t) => {
       const q = 1 - t;
-      const dx = 2 * q * (cx - x0) + 2 * t * (x1 - cx);
-      const dy = 2 * q * (cy - y0) + 2 * t * (y1 - cy);
+      const dx = 3 * q * q * (c1x - x0) + 6 * q * t * (c2x - c1x) + 3 * t * t * (x1 - c2x);
+      const dy = 3 * q * q * (c1y - y0) + 6 * q * t * (c2y - c1y) + 3 * t * t * (y1 - c2y);
       const len = Math.hypot(dx, dy) || 1;
-      return [dy / len, dx / len];
+      return [-dy / len, dx / len];
+    };
+    const widthAt = (t) => {
+      let j = 0;
+      for (const st of stations) j += Math.exp(-Math.pow((t - st) / 0.042, 2));
+      // delicate flared pad near the distal tip before tapering to a soft point
+      j += 0.14 * Math.exp(-Math.pow((t - 0.90) / 0.055, 2));
+      return lerp(w0, w1, Math.pow(t, 0.80))
+        * (1 + 0.08 * Math.sin(t * 14 + seed * 0.13))
+        * (1 + bulge * j);
     };
 
     const left = [], right = [];
-    // fine enough to carry the joint swellings: two gaussian widths span
-    // several samples each, so the outline rounds over every knuckle
-    const N = 96;
     for (let i = 0; i <= N; i++) {
       const t = i / N;
-      const [x, y] = point(t);
-      const [nx, ny] = normal(t);
+      const [x, y] = pt(t);
+      const [nx, ny] = norm(t);
       const w = widthAt(t);
       left.push([x - nx * w, y - ny * w]);
       right.push([x + nx * w, y + ny * w]);
     }
+
+    g.save();
+    g.fillStyle = `rgba(255,255,255,${opacity})`;
     g.beginPath();
     g.moveTo(left[0][0], left[0][1]);
-    for (const p of left.slice(1)) g.lineTo(p[0], p[1]);
-    for (const p of right.reverse()) g.lineTo(p[0], p[1]);
+    for (let i = 1; i < left.length; i++) g.lineTo(left[i][0], left[i][1]);
+    for (let i = right.length - 1; i >= 0; i--) g.lineTo(right[i][0], right[i][1]);
     g.closePath();
     g.fill();
 
-    // the joint shading: one soft dark band across each station. The edges
-    // are what the blur is for — tone beneath the skin, not a crease on it,
-    // because a crisp line would read as anatomy this creature does not
-    // have. The core is solid black because the sheet is minified roughly
-    // two-fold on the pane, so the mip chain averages the band once before
-    // the shader ever sees it, and the pod's composite opacity takes most
-    // of what is left; a lighter core never arrives. The width is a
-    // balance: wide enough to survive all that, narrow enough to stay a
-    // shade rather than a sleeve.
-    g.strokeStyle = 'rgb(0, 0, 0)';
-    for (const jt of joints) {
-      const [px, py] = point(jt);
-      const [nx, ny] = normal(jt);
-      const w = widthAt(jt);
-      g.lineWidth = Math.max(3, w * 0.6);
-      const reach = w * 0.90;
+    // Soft internal bands where the limb bends
+    g.strokeStyle = `rgba(0,0,0,${(0.55 * opacity).toFixed(2)})`;
+    for (const st of stations) {
+      const [px, py] = pt(st);
+      const [nx, ny] = norm(st);
+      const w = widthAt(st);
+      g.lineWidth = Math.max(2.5, w * 0.55);
+      const reach = w * 0.85;
       g.beginPath();
       g.moveTo(px - nx * reach, py - ny * reach);
       g.lineTo(px + nx * reach, py + ny * reach);
       g.stroke();
     }
+    g.restore();
   }
 
-  const wob = () => rr(rng, -10, 10);
-  digit(190, 192, 135 + wob(), 275, 108 + wob(), 462, 19, 3.8);
-  digit(205, 217, 178 + wob(), 300, 160 + wob(), 489, 16, 3.5);
-  digit(240, 226, 232 + wob(), 337, 235 + wob(), 501, 15, 3.2);
-  digit(276, 226, 295 + wob(), 315, 321 + wob(), 482, 15, 3.5);
-  digit(313, 201, 364 + wob(), 278, 390 + wob(), 443, 19, 4.0);
+  /* ---- seven radial/draping limbs in perspective ----------------------- */
+  /* Two fainter rear limbs (depth), five primary draping limbs fanning from
+     the mantle waist toward the lower chamber. */
+  const w = () => rr(rng, -11, 11);
+
+  // Rear limbs (slightly recessed opacity for 3D radial depth)
+  limb(222, 224, 152 + w(), 274, 106 + w(), 348, 86 + w(), 444, 15, 2.4, 0.62);
+  limb(290, 224, 360 + w(), 274, 406 + w(), 348, 426 + w(), 444, 15, 2.4, 0.62);
+
+  // Five forward/flank limbs sweeping gracefully downward
+  limb(198, 226, 134 + w(), 290, 120 + w(), 382, 134 + w(), 484, 17, 3.0, 0.92);
+  limb(224, 238, 190 + w(), 316, 178 + w(), 404, 192 + w(), 498, 16, 2.8, 1.00);
+  limb(256, 244, 250 + w(), 330, 260 + w(), 414, 256 + w(), 506, 17, 3.0, 1.00);
+  limb(288, 238, 322 + w(), 316, 334 + w(), 404, 320 + w(), 498, 16, 2.8, 1.00);
+  limb(314, 226, 378 + w(), 290, 392 + w(), 382, 378 + w(), 484, 17, 3.0, 0.92);
+
   g.filter = 'none';
 
-  /* The wrist runs off the top of the canvas, which means the blur filter
-     cuts it and leaves a hard horizontal seam across the shape — visible in
-     the scene as a rectangle hanging in the fog. Dissolving the top with a
-     gradient mask removes the seam without touching the rest of the limb.
-
-     The gradient has to span the whole canvas: `destination-in` keeps the
-     destination only where the source is opaque, anywhere on the canvas, not
-     just where the fill was issued. Filling only the top band therefore erases
-     everything below it. */
+  /* Dissolve both top and bottom canvas borders smoothly so the silhouette
+     emerges from the upper mist and vanishes into the lower abyss with zero
+     bounding-box seams. */
   g.globalCompositeOperation = 'destination-in';
-  const fade = g.createLinearGradient(0, 0, 0, 150);
-  fade.addColorStop(0, 'rgba(0,0,0,0)');
-  fade.addColorStop(0.6, 'rgba(0,0,0,0.7)');
-  fade.addColorStop(1, 'rgba(0,0,0,1)');
+  const fade = g.createLinearGradient(0, 0, 0, S);
+  fade.addColorStop(0.00, 'rgba(0,0,0,0)');
+  fade.addColorStop(0.24, 'rgba(0,0,0,0.72)');
+  fade.addColorStop(0.45, 'rgba(0,0,0,1)');
+  fade.addColorStop(0.88, 'rgba(0,0,0,0.92)');
+  fade.addColorStop(1.00, 'rgba(0,0,0,0)');
   g.fillStyle = fade;
   g.fillRect(0, 0, S, S);
   g.globalCompositeOperation = 'source-over';
@@ -198,8 +185,6 @@ varying vec2 vScreen;
 void main(){
   vUv = uv;
   vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  // screen space in the pane's own convention: y = 1 is the top, x = 1 the
-  // right — the same axes the fog's shells use
   vScreen = clip.xy / clip.w * 0.5 + 0.5;
   gl_Position = clip;
 }
@@ -212,99 +197,83 @@ varying vec2 vScreen;
 uniform sampler2D tPod;
 uniform sampler2D tNoise;
 uniform vec3 uFog;
-uniform float uDepth;   // 0 = near, 1 = far
+uniform float uDepth;       // 0 = near glass, 1 = deep chamber
 uniform float uOpacity;
+uniform float uVisibility;  // SHADER.uHeptapodVisibility
+uniform float uApproach;    // 0..1 when reaching toward the glass before ink burst
 uniform float uTime;
 uniform float uAspect;
 uniform vec2 uCam;
 
 void main(){
-  vec4 pod = texture2D(tPod, vUv);
+  // Subtle organic limb sway in UV space so the seven limbs drift gently
+  // without looking like a rigid pasted billboard
+  float lower = smoothstep(0.32, 0.96, 1.0 - vUv.y);
+  vec2 uv = vUv;
+  uv.x += sin(uTime * 0.48 + (1.0 - vUv.y) * 5.2 + uDepth * 4.0) * 0.016 * lower;
+  uv.x += sin(uTime * 0.21 + (1.0 - vUv.y) * 2.4) * 0.008 * lower;
+
+  vec4 pod = texture2D(tPod, uv);
   float aRaw = pod.a;
   if (aRaw < 0.004) discard;
-  // Atmospheric perspective, heavily. Even the near creature is a soft, low
-  // contrast mass behind milky glass, never a hard black cut-out.
-  float a = smoothstep(0.02, 0.42, aRaw);
-  /* The joints live in the sheet's colour channel: the body is white, the
-     joint shading and the root shading are dark. The sheet uploads
-     un-premultiplied, so the mask survives the soft alpha fringes; the
-     alpha gate keeps its edges quiet. The band sits high and wide on
-     purpose — the shading is drawn soft, and everything between the
-     sheet and the pane (the texture's own mip chain, the half-resolution
-     background, the fog) lifts the band's floor, so the mask has to answer
-     to the values the shading actually reaches the shader with. */
-  float joint = smoothstep(0.75, 0.40, pod.r) * smoothstep(0.05, 0.30, aRaw);
+
+  float a = smoothstep(0.02, 0.44, aRaw);
+  float foldMask = smoothstep(0.76, 0.36, pod.r) * smoothstep(0.05, 0.30, aRaw);
 
   const float S = 0.0625;
 
-  /* Translucency. Alpha is optical depth: where the limb is broad the light
-     crosses more of it and is absorbed, where it thins out toward the flanks
-     the light passes through and scatters out the other side. The old flat
-     colour made the same creature read as a paper cut-out however much it
-     was blurred; this is what turns the silhouette into a body. */
-  float th = smoothstep(0.15, 0.95, a);
-  vec3 flank = vec3(0.128, 0.148, 0.160);
-  vec3 core  = vec3(0.042, 0.056, 0.066);
+  /* Optical-depth translucency: dense inner mantle absorbs light while thin
+     flanks and tapering limbs catch scattered cyan-slate mist from behind. */
+  float th = smoothstep(0.14, 0.94, a);
+  vec3 flank = vec3(0.095, 0.125, 0.140);
+  vec3 core  = vec3(0.020, 0.032, 0.042);
   vec3 col = mix(flank, core, th);
 
-  /* The creatures hang under the bright band of the fog, so what little of
-     them is visible is lit from above — the upper reaches of a limb carry
-     more scattered light than the digits drooping below it. */
-  col += vec3(0.026, 0.031, 0.032) * smoothstep(0.30, 0.92, vScreen.y);
+  // Backlit rim scatter from the chamber's upper bright breakthrough
+  float rim = (1.0 - th) * smoothstep(0.10, 0.55, a);
+  col += vec3(0.065, 0.088, 0.098) * rim * (0.45 + 0.55 * smoothstep(0.25, 0.85, vScreen.y));
+  col += vec3(0.022, 0.028, 0.032) * smoothstep(0.35, 0.92, vScreen.y);
 
-  /* and the joints take their shading after the light. The flat body is
-     already at the core tone wherever the alpha is full, so shading that
-     only pulled toward core would vanish against it — the band at a
-     joint has to read below the core to read at all, as density the light
-     does not get through. No brightening, no crown: this is a creature,
-     not a hand, and its joints are felt, not shown. */
-  vec3 fold = core * 0.35;
-  col = mix(col, fold, joint * 0.85);
-  a *= 1.0 + joint * 0.10;
+  // Internal density folds
+  col = mix(col, core * 0.32, foldMask * 0.80);
+  a *= 1.0 + foldMask * 0.08;
 
-  /* Interior mottling: density variations inside the body, a little finer
-     than the fog's own shells so the texture belongs to the creature and
-     not to the weather. It touches alpha as well as colour — the outline
-     breathes with it. */
-  float mot = texture2D(tNoise, (vUv * vec2(2.6, 3.4) + vec2(uTime * 0.004, -uTime * 0.003)) * S).r;
-  col *= 0.90 + mot * 0.20;
-  a *= 0.87 + mot * 0.26;
+  // Interior biological mottling sampled from the baked noise sheet
+  float mot = texture2D(tNoise, (uv * vec2(2.4, 3.2) + vec2(uTime * 0.004, -uTime * 0.003)) * S).r;
+  col *= 0.88 + mot * 0.24;
+  a *= 0.86 + mot * 0.28;
 
-  col = mix(col, uFog, uDepth * 0.42 + 0.30);
+  // Exponential volumetric mist veiling: approaching the glass clears the mist
+  // slightly so the looming silhouette sharpens right before an ink burst
+  float effDepth = clamp(uDepth - uApproach * 0.34, 0.0, 1.0);
+  col = mix(col, uFog, effDepth * 0.52 + 0.24);
 
-  /* The veil. The pods draw after the fog quad, so nothing yet occludes
-     them; sampling the fog's own sheet in screen space, at a parallax
-     rate between the camera and the creatures and drifting like the
-     shells, puts moving mist between the visitor and the bodies. Where
-     the veil is thick the pod's alpha falls and the fog behind shows
-     through — which is exactly what mist in front of a shape does. */
+  // Foreground mist veil passing *in front* of the creatures
   vec2 vp = (vScreen - 0.5) * vec2(uAspect, 1.0);
-  float tv = uTime * 0.012;
-  float veil = texture2D(tNoise, (vp * 1.05 + uCam * 0.42 + vec2(tv * 0.55, -tv * 0.32)) * S).g;
-  float vAmt = (0.09 + uDepth * 0.09) * smoothstep(0.28, 0.92, veil);
+  float tv = uTime * 0.013;
+  float veil = texture2D(tNoise, (vp * 1.05 + uCam * 0.44 + vec2(tv * 0.58, -tv * 0.35)) * S).g;
+  float vAmt = (0.14 + effDepth * 0.18) * smoothstep(0.24, 0.90, veil);
   a *= 1.0 - vAmt;
-  col = mix(col, uFog, vAmt * 0.45);
+  col = mix(col, uFog, vAmt * 0.52);
 
-  gl_FragColor = vec4(col, a * uOpacity * (1.0 - uDepth * 0.22) * 0.38);
+  float finalA = a * uOpacity * uVisibility * (1.0 - effDepth * 0.26) * (0.44 + uApproach * 0.20);
+  gl_FragColor = vec4(col, clamp(finalA, 0.0, 0.88));
 }
 `;
 
 /**
- * The two presences: one near the right of the window, one behind the
- * writing on the left. Both drift, and both lean toward wherever the writing
- * is happening.
+ * The two towering presences — Costello (nearer, right) and Abbott (deeper,
+ * left). Both drift laterally through the mist, and the nearer creature
+ * approaches the observation glass on request or hand-on-glass contact.
  *
  * @param {THREE.Scene} scene
  * @param {THREE.Color} fogColor
  * @param {{ uTime: object, uCam: object, uAspect: object }} [shared]
- *   uniform entries owned by the fog — the pods live inside the fog's volume,
- *   so they read its clock, its pointer parallax and its aspect ratio rather
- *   than keeping duplicates of them
  */
 export function makePods(scene, fogColor, shared = {}) {
   const textures = [
-    makeHeptapodTexture(11, 13.0),
-    makeHeptapodTexture(37, 7.0),
+    makeHeptapodTexture(17, 13.5),
+    makeHeptapodTexture(53, 6.5),
   ];
 
   const pods = [];
@@ -316,6 +285,8 @@ export function makePods(scene, fogColor, shared = {}) {
         uFog: { value: new THREE.Color().copy(fogColor) },
         uDepth: { value: 0 },
         uOpacity: { value: 1 },
+        uVisibility: { value: SHADER.uHeptapodVisibility },
+        uApproach: { value: 0 },
         uTime: shared.uTime ?? { value: 0 },
         uAspect: shared.uAspect ?? { value: 1 },
         uCam: shared.uCam ?? { value: new THREE.Vector2() },
@@ -326,78 +297,117 @@ export function makePods(scene, fogColor, shared = {}) {
       depthTest: false,
       depthWrite: false,
     });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1.32), mat);
     mesh.position.z = z;
     mesh.scale.setScalar(scale);
     scene.add(mesh);
 
     const rng = mulberry32(seed);
     const pod = {
-      mesh, mat, z, baseScale: scale, seed,
+      mesh, mat, baseZ: z, z, baseScale: scale, seed,
       homeX: 0, homeY,
-      amp: new THREE.Vector3(rr(rng, 1.6, 3.4), rr(rng, 1.0, 2.2), 0),
-      spd: new THREE.Vector3(rr(rng, 0.035, 0.075), rr(rng, 0.028, 0.060), 0),
+      amp: new THREE.Vector3(rr(rng, 2.2, 4.2), rr(rng, 0.8, 1.8), 0),
+      spd: new THREE.Vector3(rr(rng, 0.028, 0.062), rr(rng, 0.022, 0.048), 0),
       ph: [rr(rng, 0, 9), rr(rng, 0, 9), rr(rng, 0, 9)],
-      stretch: rr(rng, 0.05, 0.11),
+      stretch: rr(rng, 0.045, 0.095),
       response: new THREE.Vector2(),
+      approach: 0,
     };
     pods.push(pod);
     return pod;
   }
 
-  const near = add(-17.0, 14.0, 1, 207, 1.0);
-  const far = add(-30.0, 12.5, 0, 419, -0.9);
+  const near = add(-18.5, 17.5, 1, 207, 1.3);
+  const far = add(-32.0, 16.0, 0, 419, -0.3);
 
-  /** keep one hand on each side of the pane at every aspect ratio */
+  /* Pre-burst approach choreography state */
+  const choreo = {
+    active: 0,      // remaining hold/approach seconds
+    targetX: 0.5,
+    targetY: 0.5,
+  };
+
+  /**
+   * Call when a glyph is requested so the near Heptapod visibly glides forward
+   * toward the glass immediately before the ink burst injects.
+   *
+   * @param {number} nx  0..1 from left
+   * @param {number} ny  0..1 from top (ink canvas convention)
+   */
+  function triggerApproach(nx, ny) {
+    choreo.active = 1.65;
+    choreo.targetX = nx;
+    choreo.targetY = ny;
+  }
+
+  /** keep one looming silhouette on each side of the pane at every aspect */
   function layout(cam) {
     const fov = Math.tan(THREE.MathUtils.degToRad(cam.fov * 0.5));
-    near.homeX = (cam.position.z - near.z) * 2 * fov * cam.aspect * 0.18;
-    far.homeX = -(cam.position.z - far.z) * 2 * fov * cam.aspect * 0.30;
+    near.homeX = (cam.position.z - near.baseZ) * 2 * fov * cam.aspect * 0.21;
+    far.homeX = -(cam.position.z - far.baseZ) * 2 * fov * cam.aspect * 0.28;
   }
 
   /**
-   * @param {number} t      clock
-   * @param {number} dt     delta
-   * @param {{x:number,y:number}|null} focus  where the writing is, in uv
-   * @param {number} engage  0..1, how strongly they react
+   * @param {number} t
+   * @param {number} dt
+   * @param {{x:number,y:number}|null} focus  where writing/pointer is (y from top)
+   * @param {number} engage  0..1 writing intensity
+   * @param {number} [press] 0..1 hand-on-glass contact intensity
    */
-  function update(t, dt, focus, engage) {
+  function update(t, dt, focus, engage, press = 0) {
+    choreo.active = Math.max(0, choreo.active - dt);
+    const approaching = clamp(choreo.active / 1.2, 0, 1);
+
+    // During pre-burst choreography, aim specifically toward the upcoming glyph
+    const effectiveFocus = approaching > 0.1
+      ? { x: choreo.targetX, y: choreo.targetY }
+      : focus;
+
     for (const p of pods) {
       const near_ = p === near;
-      /* Two incommensurate sines per axis instead of one: a body floating in
-         water is never on a metronome, and the second, slower term is what
-         keeps the drift from reading as a pendulum. Pure functions of t, so
-         the warm path stays byte-reproducible. */
-      const driftX = (Math.sin(t * p.spd.x + p.ph[0]) * 0.30
-                    + Math.sin(t * p.spd.x * 0.37 + p.ph[1]) * 0.12) * p.amp.x;
-      const driftY = (Math.sin(t * p.spd.y + p.ph[1]) * 0.30
+      const driftX = (Math.sin(t * p.spd.x + p.ph[0]) * 0.32
+                    + Math.sin(t * p.spd.x * 0.37 + p.ph[1]) * 0.14) * p.amp.x;
+      const driftY = (Math.sin(t * p.spd.y + p.ph[1]) * 0.28
                     + Math.sin(t * p.spd.y * 0.41 + p.ph[2]) * 0.10) * p.amp.y;
 
-      const targetX = focus ? (focus.x - 0.5) * (near_ ? 2.4 : 0.65) : 0;
-      const targetY = focus ? (0.5 - focus.y) * (near_ ? 1.4 : 0.4) : 0;
-      const response = 1 - Math.exp(-dt * (engage > 0 ? 1.8 : 0.85));
+      const reachGoal = near_
+        ? clamp(Math.max(approaching * 0.95, press * 0.85, engage * 0.45), 0, 1)
+        : clamp(approaching * 0.25 + press * 0.20, 0, 1);
+      const reachRate = reachGoal > p.approach ? 3.2 : 1.15;
+      p.approach = lerp(p.approach, reachGoal, 1 - Math.exp(-dt * reachRate));
+
+      const followX = near_ ? (3.2 + p.approach * 2.4) : 0.9;
+      const followY = near_ ? (1.8 + p.approach * 1.1) : 0.5;
+      const targetX = effectiveFocus ? (effectiveFocus.x - 0.5) * followX : 0;
+      const targetY = effectiveFocus ? (0.5 - effectiveFocus.y) * followY : 0;
+      const response = 1 - Math.exp(-dt * (engage > 0 || approaching > 0 || press > 0.1 ? 2.4 : 0.85));
       p.response.x = lerp(p.response.x, targetX, response);
       p.response.y = lerp(p.response.y, targetY, response);
 
-      p.mesh.position.x = p.homeX + driftX + p.response.x;
-      p.mesh.position.y = p.homeY + driftY + p.response.y;
+      p.z = p.baseZ + (near_ ? p.approach * 5.2 : p.approach * 2.2);
+      p.mesh.position.set(
+        p.homeX + driftX + p.response.x,
+        p.homeY + driftY + p.response.y,
+        p.z,
+      );
 
-      // jellyfish undulation: squash and stretch, with the squeeze trailing
-      // the stretch a fraction of a cycle — the wave travels down the body
-      const sq = Math.sin(t * 0.42 + p.ph[2]);
-      const sq2 = Math.sin(t * 0.42 + p.ph[2] - 0.7);
+      // Slow cephalopod breathing undulation
+      const sq = Math.sin(t * 0.38 + p.ph[2]);
+      const sq2 = Math.sin(t * 0.38 + p.ph[2] - 0.8);
+      const reachScale = 1 + p.approach * (near_ ? 0.12 : 0.04);
       p.mesh.scale.set(
-        p.baseScale * (1 + sq * p.stretch),
-        p.baseScale * (1 - (sq * 0.85 + sq2 * 0.15) * p.stretch),
+        p.baseScale * reachScale * (1 + sq * p.stretch),
+        p.baseScale * reachScale * (1 - (sq * 0.85 + sq2 * 0.15) * p.stretch),
         1,
       );
-      p.mesh.rotation.z = Math.sin(t * 0.19 + p.ph[0]) * 0.09
-                        + Math.sin(t * 0.071 + p.ph[1]) * 0.05;
+      p.mesh.rotation.z = Math.sin(t * 0.16 + p.ph[0]) * 0.06
+                        + Math.sin(t * 0.063 + p.ph[1]) * 0.035;
 
-      p.mat.uniforms.uDepth.value = clamp((-p.z - 10) / 26, 0, 1);
-      p.mat.uniforms.uOpacity.value = lerp(0.76, 0.64, p.mat.uniforms.uDepth.value);
+      p.mat.uniforms.uDepth.value = clamp((-p.z - 9) / 26, 0, 1);
+      p.mat.uniforms.uOpacity.value = lerp(0.84, 0.66, p.mat.uniforms.uDepth.value);
+      p.mat.uniforms.uApproach.value = p.approach;
     }
   }
 
-  return { pods, layout, update, near, far };
+  return { pods, layout, update, triggerApproach, near, far };
 }

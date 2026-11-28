@@ -36,9 +36,18 @@
   <span id="title-mode">Heptapod&nbsp;B&nbsp;&nbsp;·&nbsp;&nbsp;Containment</span>
 </header>
 
+<section id="synthesizer" aria-label="Concept synthesizer">
+  <div id="concept-chips" role="group" aria-label="Curated concepts"></div>
+  <form id="concept-form" autocomplete="off">
+    <input id="concept-input" type="text" maxlength="64" spellcheck="false"
+           placeholder="Enter concept or phrase…" aria-label="Concept or phrase" />
+    <button id="concept-submit" type="submit">Transmit</button>
+  </form>
+</section>
+
 <footer id="ui">
-  <span id="hint-fine"><b class="k">Move</b>They follow &nbsp;·&nbsp; <b class="k">Click</b>Ask for a glyph</span>
-  <span id="hint-coarse">Tap to communicate</span>
+  <span id="hint-fine"><b class="k">Click</b>Ask &nbsp;·&nbsp; <b class="k">Hold</b>Touch glass</span>
+  <span id="hint-coarse">Tap to ask · Hold glass</span>
   <nav id="actions" aria-label="Controls">
     <button id="act-glyph" type="button"><b class="k">Space</b>Ask</button>
     <button id="act-clear" type="button"><b class="k">C</b>Clear</button>

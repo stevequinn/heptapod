@@ -365,6 +365,8 @@ export const SCENE = {
   maxPixelRatio: 1.5,
   /** the background renders at this fraction of the frame and is upscaled */
   bgScale: 0.5,
+  /** fluid ink simulation FBO scale relative to drawing buffer */
+  fluidScale: 0.6,
   /** bloom buffers are this fraction again */
   bloomScale: 0.25,
   /** idle spawn cadence, seconds — [lo, hi] */
@@ -373,4 +375,66 @@ export const SCENE = {
   busyCadence: [3.2, 6.2],
   /** how long after a request before an unsolicited glyph may appear */
   quiet: 9,
+  /** pre-burst beat (seconds) where the near Heptapod approaches before ink blooms */
+  approachDelay: 0.48,
+};
+
+/**
+ * Shader & fluid atmosphere tuning.
+ *
+ * Exposed as one clean block so mist density, curl turbulence, ink viscosity,
+ * glass refraction and Heptapod presence can be calibrated without digging
+ * into GLSL bodies.
+ */
+export const SHADER = {
+  /** exponential volumetric mist density in the containment chamber */
+  uMistDensity: 1.28,
+  /** curl-noise advection strength for suspended ink wisps */
+  uCurlStrength: 0.42,
+  /** fluid damping / persistence (closer to 1 = longer lingering wisps) */
+  uInkViscosity: 0.962,
+  /** upward convection buoyancy on curling ink wisps */
+  uInkBuoyancy: 0.22,
+  /** refractive displacement of the chamber behind dense ink */
+  uGlassRefraction: 0.028,
+  /** overall prominence of the veiled Heptapod silhouettes (0..1.5) */
+  uHeptapodVisibility: 0.92,
+};
+
+/**
+ * Interactive hand-on-glass contact and auto-hiding chrome timings.
+ */
+export const UI = {
+  /** seconds of pointer/keyboard inactivity before overlays fade out */
+  idleFadeSeconds: 3.5,
+  /** press duration (seconds) after which a touch/click becomes palm-on-glass contact */
+  holdThreshold: 0.28,
+  /** how long holding a palm on the glass triggers a Heptapod ink response */
+  holdRespondSeconds: 1.15,
+};
+
+/**
+ * Curated Arrival concepts for the on-screen synthesizer. Each phrase hashes
+ * deterministically to its own logogram seed and harmonic resonance.
+ */
+export const CONCEPTS = [
+  'Time',
+  'Weapon / Tool',
+  'Human',
+  'Offer',
+  'There is no time',
+  'Abbott is death process',
+];
+
+/**
+ * Procedural Web Audio layer (layered gently over the recorded room tone, and
+ * providing synchronized acoustic foley for ink bursts and glass contact).
+ */
+export const AUDIO = {
+  /** level of the subtle procedural sub-drone layered beneath the room tone */
+  droneGain: 0.14,
+  /** level of the synchronized ink-burst sub-bass swell & glass harmonic */
+  burstGain: 0.34,
+  /** level of the muted glass touch-and-hold thump */
+  touchGain: 0.28,
 };

@@ -128,10 +128,10 @@ export class UnwrapView {
     lctx.textAlign = 'left';
     // above the section numbers, not below them — the bottom of the viewport
     // belongs to the hint line
-    lctx.fillText(
-      `${glyph.seed}  ·  twelve sections of ${Math.round(360 / SECTORS)}\u00b0`,
-      padX, padY - H * 0.072,
-    );
+    const headerLabel = mark.concept
+      ? `"${mark.concept}"  ·  ${glyph.seed}  ·  twelve sections of ${Math.round(360 / SECTORS)}\u00b0`
+      : `${glyph.seed}  ·  twelve sections of ${Math.round(360 / SECTORS)}\u00b0`;
+    lctx.fillText(headerLabel, padX, padY - H * 0.072);
     lctx.restore();
 
     /* ---- the ink ------------------------------------------------------ */

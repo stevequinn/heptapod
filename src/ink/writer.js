@@ -52,6 +52,8 @@ export class InkWriter {
     this.marks = [];
     this.size = new THREE.Vector2(1, 1);
     this.head = null;
+    this.burst = null;
+    this.dissolvingStrength = 0;
     this.elapsed = 0;
     this._wetLife = 0;
     this._inkTick = 0;
@@ -111,6 +113,8 @@ export class InkWriter {
     }
     this.marks.length = 0;
     this.head = null;
+    this.burst = null;
+    this.dissolvingStrength = 0;
     this._wetLife = 0;
     this.tex.needsUpdate = true;
     this.wtex.needsUpdate = true;
@@ -450,7 +454,7 @@ export class InkWriter {
       }
     }
 
-    /* ---- the ember behind the glass ------------------------------------ */
+    /* ---- the ember behind the glass & fluid coupling signals ----------- */
     const live = this.marks.find((m) => !m.finished && m.headLocal);
     this.head = live
       ? {
@@ -459,6 +463,29 @@ export class InkWriter {
           t: clamp(1 - live.t, 0, 1),
         }
       : null;
+
+    // Active materialising glyph for simultaneous 360-degree fluid injection
+    const blooming = this.marks.find((m) => !m.finished);
+    if (blooming) {
+      const p = clamp01(blooming.t);
+      // peaks sharply during early/mid condensation, then hands off cleanly
+      const strength = smoothstep(0, 0.18, p) * Math.pow(1 - p, 0.75);
+      this.burst = {
+        x: blooming.cx / Math.max(1, this.size.x),
+        y: 1 - blooming.cy / Math.max(1, this.size.y),
+        r: blooming.R / Math.max(1, this.size.y),
+        strength,
+      };
+    } else {
+      this.burst = null;
+    }
+
+    // Aggregate dissolve intensity so the fluid FBO ramps up upward wisps
+    let diss = 0;
+    for (const m of this.marks) {
+      if (m.dissolving) diss = Math.max(diss, Math.sin(clamp01(m.q) * Math.PI));
+    }
+    this.dissolvingStrength = diss;
   }
 
   /**
@@ -477,6 +504,7 @@ export class InkWriter {
     }
     const m = {
       glyph, cx, cy, R,
+      concept: opts.concept || null,
       cs: R, sn: 0,
       idx: glyph.ops.length, done: glyph.total, t: 0,
       dur: dur ?? INK.drawSeconds,
